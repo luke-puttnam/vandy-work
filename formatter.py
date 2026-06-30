@@ -37,13 +37,15 @@ DEAL_HEADERS = [
 checks = [
     "Primary Industries",
     "Other Industries",
-    "Verticals"
+    "Verticals",
+    #"Primary Office"
 ]
 
 stop_map = {
     "Primary PitchBook Industry": "Other PitchBook Industries",
     "Other PitchBook Industries": "Verticals",
-    "Verticals": "Keywords"
+    "Verticals": "Keywords",
+    #"Primary Office": "Financials"
 }
 
 amount_cols = [
@@ -82,6 +84,7 @@ def grab(text, label):
     return m.group(1).strip() if m else None
 
 def grab_block(text, label, stop_labels):
+    email_pattern = re.compile(r'^\S+@\S+\.\S+$')
     if text is None:
         raise ValueError("There is nothing in the clipboard")
     lines = normalize(text).split("\n")
@@ -92,7 +95,12 @@ def grab_block(text, label, stop_labels):
             if s == label:
                 capturing = True
             continue
-        if s == "" or any(s.startswith(st) for st in stop_labels):
+        if (
+            s == ""
+            or any(s.startswith(st) for st in stop_labels)
+            or email_pattern.match(s)
+            or s.startswith("Phone")
+        ):
             break
         out.append(s)
     return ", ".join(out) if out else None
@@ -107,12 +115,11 @@ def parse_general(raw, label_map):
     data = {"Company Name": text.split("\n")[0].strip()}  # first line, no label
     for field, label in label_map.items():
         if field == "Primary Office Address":
-            data[field] = grab_block(text, label, ["Alternate Offices", "Suite"])
-        if label in stop_map:
+            data[field] = grab_block(text, label, ["Alternate Offices", "Finances"])
+        elif label in stop_map:
             data[field] = parse_industries(text, label, stop_map[label])
         else:
             data[field] = grab(text, label)
-
     return data
 
 def label_pattern(label):
