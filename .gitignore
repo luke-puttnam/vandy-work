@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.idea/
+.vscode/
+
+# OS / OneDrive junk
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Data outputs you may not want in git (adjust as needed)
+*.xlsx
+~$*.xlsx
