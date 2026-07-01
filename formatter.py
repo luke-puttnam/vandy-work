@@ -2,6 +2,8 @@ import pandas as pd
 import os
 import pyperclip
 import re
+
+from h5py.h5t import VLEN
 from openpyxl.styles import PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook import Workbook
@@ -74,6 +76,8 @@ def find_id(text):
     if text is None:
         raise ValueError("There is nothing in the clipboard")
     match = re.search(r"pbID:\s*([\d-]+)", text)
+    if match is None:
+        raise ValueError("No PitchBook ID in clipboard")
     pb_id = match.group(1) if match else None
     return pb_id
 
@@ -129,11 +133,10 @@ def parse_industries(text, target, stop_label):
     if text is None:
         raise ValueError("There is nothing in the clipboard")
     match = re.search(rf"\n{label_pattern(target)}\s+(.+?)\s*(?={label_pattern(stop_label)})", text, re.DOTALL)
-    value = clean_whitespace(match.group(1))
-    if value:
-        return value
-    else:
+    if match is None:
         return None
+    value = clean_whitespace(match.group(1))
+    return value if value else None
 
 #try to fix in the future, the entire stop label idea is hard coded, so some edge cases may fail to capture
 # details/the entire deal history table
@@ -142,8 +145,13 @@ def parse_table(text):
         raise ValueError("There is nothing in the clipboard")
     terminate_sequence = "Cap Table History"
     deal_text = re.search(rf"Deal History\s*(.+?){re.escape(terminate_sequence)}", text, re.DOTALL)
+    if deal_text is None:
+        return pd.DataFrame(columns=DEAL_HEADERS)
     rows = re.split(r"\r?\n(?=\d+\t)", deal_text.group(1))
-    df = pd.DataFrame.from_dict(cleaned_rows(rows), orient="index")
+    cleaned = cleaned_rows(rows)
+    if not cleaned:
+        return pd.DataFrame(columns=DEAL_HEADERS)
+    df = pd.DataFrame.from_dict(cleaned, orient="index")
     df.columns = DEAL_HEADERS
     for col in amount_cols:
         df[col] = df[col].apply(clean_amount)
@@ -197,10 +205,6 @@ def main():
     deals_df = parse_table(website_text)
     PBID = find_id(website_text)
     excel_functions(general_info, deals_df, PBID)
-
-
-
-
 
 
 if __name__ == "__main__":
