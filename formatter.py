@@ -14,7 +14,7 @@ FIELDS_MAP = {
     "LinkedIn": "LinkedIn",
     "Year Founded": "Year Founded",
     "Description": "Description",
-    "Primary Industries": "Primary PitchBook Industry",
+    "Primary Industry": "Primary PitchBook Industry",
     "Other Industries": "Other PitchBook Industries",
     "Verticals": "Verticals",
     "Primary Office Address": "Primary Office"
@@ -35,7 +35,7 @@ DEAL_HEADERS = [
 ]
 
 checks = [
-    "Primary Industries",
+    "Primary Industry",
     "Other Industries",
     "Verticals",
     #"Primary Office"
@@ -53,6 +53,19 @@ amount_cols = [
     "Raised to Date",
     "Pre-Val",
     "Post-Val"
+]
+
+final_order = [
+    "PitchBook ID",
+    "Company Name",
+    "Website",
+    "LinkedIn",
+    "Year Founded",
+    "Description",
+    "Primary Industry",
+    "Verticals",
+    "Other Industries",
+    "Primary Office Address"
 ]
 
 directory = "Pitchbook_Output"
@@ -108,7 +121,7 @@ def grab_block(text, label, stop_labels):
 ## Struggles on parsing Industries, Verticals, & Keywords
 ## Will need to implement new method to tackle this issue
 ## implement stop-start parsing that is used for Alternate Offices
-def parse_general(raw, label_map):
+def parse_general(raw, label_map, pb_id):
     if raw is None:
         raise ValueError("There is nothing in the clipboard")
     text = normalize(raw)
@@ -120,7 +133,11 @@ def parse_general(raw, label_map):
             data[field] = parse_industries(text, label, stop_map[label])
         else:
             data[field] = grab(text, label)
-    return data
+    data["PitchBook ID"] = pb_id
+    new_dict = {}
+    for x in final_order:
+        new_dict[x] = data[x]
+    return new_dict
 
 def label_pattern(label):
     return r"\s+".join(re.escape(word) for word in label.split())
@@ -165,7 +182,6 @@ def excel_functions(general_dict, df, pb_id):
     general_sheet = wb.active
     general_sheet.title = "General Information"
     general_sheet.append(["Field", "Value"])
-    general_sheet.append(["PitchBook ID", pb_id])
     general_sheet.column_dimensions['A'].width = 25
     general_sheet.column_dimensions['B'].width = 100
     highlight_fill = PatternFill(start_color="D9E1F2", end_color="D9E1F2", fill_type="solid")
@@ -193,9 +209,9 @@ def directory_save(wb_object, pb_id):
 
 def main():
     website_text = pyperclip.paste()
-    general_info = parse_general(website_text, FIELDS_MAP)
-    deals_df = parse_table(website_text)
     PBID = find_id(website_text)
+    general_info = parse_general(website_text, FIELDS_MAP, PBID)
+    deals_df = parse_table(website_text)
     excel_functions(general_info, deals_df, PBID)
 
 
