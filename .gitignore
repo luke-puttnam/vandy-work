@@ -21,3 +21,6 @@ desktop.ini
 # Data outputs you may not want in git (adjust as needed)
 *.xlsx
 ~$*.xlsx
+flagged_companies.txt
+ 
+ 

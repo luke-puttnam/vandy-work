@@ -8,6 +8,8 @@ from openpyxl.styles import PatternFill
 from openpyxl.utils import get_column_letter
 from openpyxl.workbook import Workbook
 from openpyxl.utils.dataframe import dataframe_to_rows
+from rapidfuzz import fuzz
+import shutil
 
 DEAL_WIDTHS = [5, 30, 14, 12, 14, 12, 12, 12, 20, 10, 80]
 
@@ -60,6 +62,7 @@ amount_cols = [
 directory = "Pitchbook_Output"
 #Change the path on your own machine
 output_dir = rf"C:\Users\adiva\OneDrive\Desktop\Vanderbilt\{directory}"
+dropbox_file = r"C:\Users\adiva\OneDrive\Desktop\Vanderbilt\pitchbook_ids_and_firm_names_ADDITIONAL_SET.xlsx"
 
 def clean_amount(value):
     if not isinstance(value, str):
@@ -199,15 +202,105 @@ def directory_save(wb_object, pb_id):
     os.makedirs(output_dir, exist_ok=True)
     wb_object.save(os.path.join(output_dir, f"{pb_id}.xlsx"))
 
+def load_master(master_path):
+    return pd.read_excel(master_path)
+
+def normalize_name(name):
+    if name is None or (isinstance(name, float) and pd.isna(name)):
+        return ""
+
+    name = name.lower().strip()
+    for suffix in [", inc.", " inc.", " inc", ", llc", " llc", ", ltd", " ltd", ", corp.", " corp"]:
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+    return re.sub(r"[^\w\s]", "", name).strip()
+
+def find_best_match(master_df, parsed_name, name_col="company_legal_name", alias_prefix="alias_name"):
+    best_score = -1
+    best_idx = None
+    best_matched_name = None
+    parsed_norm = normalize_name(parsed_name)
+    print(parsed_norm)
+
+    alias_cols = [col for col in master_df.columns if col.startswith(alias_prefix)]
+    candidate_cols = [name_col] + alias_cols
+
+    for idx, row in master_df.iterrows():
+        for col in candidate_cols:
+            candidate_norm = normalize_name(row[col])
+            if not candidate_norm:
+                continue
+            score = fuzz.token_sort_ratio(candidate_norm, parsed_norm)
+            if score > best_score:
+                best_score = score
+                best_idx = idx
+                best_matched_name = row[col]
+    return best_idx, best_score, best_matched_name
+
+def resolve_master_row(master_df, parsed_name, pb_id, name_col="company_legal_name",
+                       auto_threshold=90, review_threshold=70):
+    idx, score, matched_name = find_best_match(master_df, parsed_name, name_col)
+
+    if idx is None:
+        print(f"No candidate rows found for '{parsed_name}' (PB ID {pb_id})")
+        return None
+
+    if score >= auto_threshold:
+        return idx
+
+    if score >= review_threshold:
+        print(f"\nPossible match for PitchBook ID {pb_id}:")
+        print(f"  Parsed name  : {parsed_name}")
+        print(f"  Matched on   : {matched_name}  (row {idx})")
+        print(f"  Similarity   : {score:.1f}%")
+        response = input("Accept this match? (y/n): ").strip().lower()
+        return idx if response == "y" else None
+
+    print(f"No confident match for '{parsed_name}' (PB ID {pb_id}, best score {score:.1f}%) — skipping")
+    return None
+
+def update_pitchbook_id(master_df, parsed_name, pb_id, id_col="pitchbook_id", name_col="company_legal_name"):
+    if id_col not in master_df.columns:
+        raise ValueError(f'Column {id_col} not found in master spreadsheet')
+    idx = resolve_master_row(master_df, parsed_name, pb_id, name_col)
+    if idx is not None:
+        master_df.at[idx, id_col] = pb_id
+        print(f"Updated row {idx} ({master_df.at[idx, name_col]}) with PitchBook ID {pb_id}")
+    else:
+        log_flagged(pb_id, parsed_name)
+        print(f'Flagged: {parsed_name} (PB ID {pb_id} - logged to flagged_companies.txt')
+    return master_df
+
+def backup_master(master_path):
+    backup_path = master_path.replace(".xlsx", "_backup.xlsx")
+    shutil.copy(master_path, backup_path)  # overwrites previous backup each time
+
+def save_master(master_df, master_path):
+    try:
+        master_df.to_excel(master_path, index=False)
+    except PermissionError:
+        print(f'Could not save, make sure that master spreadsheet is closed.')
+
+def log_flagged(pb_id, parsed_name, log_path='flagged_companies.txt'):
+    with open(log_path, 'a') as f:
+        f.write(f'{pb_id}\t{parsed_name}\n')
+
 def main():
     website_text = pyperclip.paste()
-    general_info = parse_general(website_text, FIELDS_MAP)
-    deals_df = parse_table(website_text)
-    PBID = find_id(website_text)
-    excel_functions(general_info, deals_df, PBID)
+    try:
+        general_info = parse_general(website_text, FIELDS_MAP)
+        deals_df = parse_table(website_text)
+        PBID = find_id(website_text)
+        excel_functions(general_info, deals_df, PBID)
+
+        master_df = load_master(dropbox_file)
+        backup_master(dropbox_file)
+        master_df = update_pitchbook_id(master_df, general_info["Company Name"], PBID)
+        save_master(master_df, dropbox_file)
+
+    except ValueError as e:
+        print(f'Skipped this entry: {e}')
 
 
 if __name__ == "__main__":
     main()
-else:
-    raise Exception
