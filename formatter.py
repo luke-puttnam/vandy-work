@@ -2,6 +2,8 @@ import pandas as pd
 import os
 import pyperclip
 import re
+import shutil
+import pprint
 
 from h5py.h5t import VLEN
 from openpyxl.styles import PatternFill
@@ -9,7 +11,6 @@ from openpyxl.utils import get_column_letter
 from openpyxl.workbook import Workbook
 from openpyxl.utils.dataframe import dataframe_to_rows
 from rapidfuzz import fuzz
-import shutil
 
 DEAL_WIDTHS = [5, 30, 14, 12, 14, 12, 12, 12, 20, 10, 80]
 
@@ -46,10 +47,9 @@ checks = [
 ]
 
 stop_map = {
-    "Primary PitchBook Industry": "Other PitchBook Industries",
-    "Other PitchBook Industries": "Verticals",
-    "Verticals": "Keywords",
-    #"Primary Office": "Financials"
+    "Primary PitchBook Industry": ["Other PitchBook Industries", "Verticals", "Keywords"],
+    "Other PitchBook Industries": ["Verticals", "Keywords"],
+    "Verticals": ["Keywords", "GECS"]
 }
 
 amount_cols = [
@@ -135,7 +135,12 @@ def label_pattern(label):
 def parse_industries(text, target, stop_label):
     if text is None:
         raise ValueError("There is nothing in the clipboard")
-    match = re.search(rf"\n{label_pattern(target)}\s+(.+?)\s*(?={label_pattern(stop_label)})", text, re.DOTALL)
+    match = None
+    for label in stop_label:
+        match = re.search(rf"\n{label_pattern(target)}\s+(.+?)\s*(?={label_pattern(label)})", text, re.DOTALL)
+        if match is not None:
+            break
+
     if match is None:
         return None
     value = clean_whitespace(match.group(1))
@@ -146,8 +151,12 @@ def parse_industries(text, target, stop_label):
 def parse_table(text):
     if text is None:
         raise ValueError("There is nothing in the clipboard")
-    terminate_sequence = "Cap Table History"
-    deal_text = re.search(rf"Deal History\s*(.+?){re.escape(terminate_sequence)}", text, re.DOTALL)
+    terminate_sequence = ["View Detailed Deal Information", "Cap Table History"]
+    deal_text = None
+    for terminator in terminate_sequence:
+        deal_text = re.search(rf"Deal History\s*(.+?){re.escape(terminator)}", text, re.DOTALL)
+        if deal_text is not None:
+            break
     if deal_text is None:
         return pd.DataFrame(columns=DEAL_HEADERS)
     rows = re.split(r"\r?\n(?=\d+\t)", deal_text.group(1))
@@ -290,6 +299,10 @@ def main():
     try:
         general_info = parse_general(website_text, FIELDS_MAP)
         deals_df = parse_table(website_text)
+        print(deals_df.head())
+        arr = [general_info.get("Primary Industries", ""), general_info.get("Other Industries", ""),
+               general_info.get("Verticals", "")]
+        pprint.pprint(arr)
         PBID = find_id(website_text)
         excel_functions(general_info, deals_df, PBID)
 
